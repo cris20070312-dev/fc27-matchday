@@ -157,9 +157,15 @@ function scoreDialog(id){
  $('#clear').onclick=()=>apply(null)
  $('#scoreSave').onclick=()=>{if(!a.value||!b.value)return error('请填全比分');apply([+a.value,+b.value,...(pen.hidden?[]:[pen.value])])}
 }
-const read=async path=>{let r=await fetch(path,{cache:'no-store'});if(!r.ok)throw Error('读取失败');return r.json()}
+const read=async path=>{let r=await fetch(path,{cache:'no-store',signal:AbortSignal.timeout(path.startsWith('https:')?4000:20000)});if(!r.ok)throw Error('读取失败');return r.json()}
 const headers=k=>({Authorization:'Bearer '+k,Accept:'application/vnd.github+json'})
 async function latest(k){
+ if(!k){
+  const results=await Promise.allSettled(['data.json','https://raw.githubusercontent.com/'+repo+'/main/data.json'].map(path=>read(path+'?t='+Date.now()).then(data=>({data,sha:''}))))
+  const newest=results.filter(r=>r.status==='fulfilled').map(r=>r.value).sort((a,b)=>b.data.revision-a.data.revision)[0]
+  if(!newest)throw Error('无法获取最新赛事')
+  return db&&db.revision>newest.data.revision?{data:db,sha:''}:newest
+ }
  const r=await fetch(api+'?ref=main&t='+Date.now(),{headers:k?headers(k):{},cache:'no-store'})
  if(!r.ok)throw Error('GitHub 读取失败，请检查网络与授权。')
  const f=await r.json()
@@ -216,7 +222,7 @@ async function poll(){
  if(document.hidden||dlg.open||draft)return
  try{
  let f
- if(tick++%6===0)try{f=await latest(token)}catch{}
+ if(!token||tick++%6===0)try{f=await latest(token)}catch{}
  const d=f?.data||await read('data.json?t='+Date.now())
  if(d.revision>db.revision&&!draft&&!dlg.open){db=d;if(f)sha=f.sha;else sha='';if(page!==2)render();notify('赛事已更新')}
  $('#sync').className='ok';$('#sync').textContent='自动同步 · '+new Date().toLocaleTimeString('zh-CN')
