@@ -27,18 +27,19 @@ export function rank(ids,games){
 export function compute(e){
  const ids=e.ids,groups=[],games=[],rounds=[]
  const add=m=>{let s=e.scores[m.id];if(s&&s.a===m.a&&s.b===m.b) m.s=s.score;games.push(m);return m}
- let seeds=ids
+ let seeds=ids,slots=[]
  if(e.mode!=='cup'){
-  const count=e.mode==='mix'?2:1
+  const count=e.mode==='mix'?(e.pools?.length||2):1
   for(let j=0;j<count;j++){
-   const members=ids.filter((_,i)=>i%count===j),group=count===1?'L':'AB'[j]
-   const matches=league(members,e.mode==='double',group).map(add)
+   const members=e.pools?.[j]||ids.filter((_,i)=>i%count===j),group=count===1?'L':'ABCD'[j]
+   const matches=(e.fixtures?.[group]?.map(([a,b],i)=>({a,b,r:1+Math.floor(i/2),group,id:group+(1+Math.floor(i/2))+'-'+i%2}))||league(members,e.mode==='double',group)).map(add)
    groups.push({group,rows:rank(members,matches)})
   }
   games.sort((x,y)=>x.r-y.r)
   if(count===1)return {groups,games,rounds,winner:games.every(m=>m.s)?groups[0].rows[0].id:null,total:games.length}
-  const [a,b]=groups.map(g=>g.rows)
-  seeds=games.every(m=>m.s)?[a[0].id,b[1].id,b[0].id,a[1].id]:Array(4).fill(null)
+  slots=count===4?['A1','B2','C1','D2','B1','A2','D1','C2']:['A1','B2','B1','A2']
+  seeds=slots.map(([group,place])=>games.every(m=>m.group!==group||m.s)?groups.find(g=>g.group===group).rows[place-1].id:null)
+
  }
  const total=games.length+seeds.length-1
  let size=2**Math.ceil(Math.log2(seeds.length)),byes=size-seeds.length
@@ -46,7 +47,7 @@ export function compute(e){
   const next=[],matches=[],title=size===2?'决赛':size===4?'半决赛':size+' 强'
   for(let i=0;i<size/2;i++){
    let bye=r===1&&i<byes,j=2*i-(r===1?byes:0),a=bye?seeds[i]:seeds[j],b=bye?null:seeds[j+1]
-   const m={id:'K'+r+'-'+i,r,a,b,bye,title}
+   const m={id:'K'+r+'-'+i,r,a,b,bye,title,slotA:r===1?slots[j]:null,slotB:r===1?slots[j+1]:null}
    if(!bye)add(m)
    const s=m.s
    m.winner=bye?a:!s?null:s[0]===s[1]?s[2]:s[0]>s[1]?a:b

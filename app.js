@@ -1,4 +1,4 @@
-import {compute,record} from './engine.js'
+import {compute,record} from './engine.js?v=2'
 const $=s=>document.querySelector(s),root=$('#root'),dlg=$('dialog'),repo='cris20070312-dev/fc27-matchday',api='https://api.github.com/repos/'+repo+'/contents/data.json'
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 const modes={single:'单循环联赛',double:'双循环联赛',cup:'单败淘汰赛',mix:'小组赛 + 淘汰赛'}
@@ -14,7 +14,8 @@ function modal(title,body){
 const error=x=>{if(dlg.open)$('#err').textContent=x;else notify(x)}
 function team(id){return lookup[id]||{name:e?.custom?.[id]||'待定'}}
 const name=id=>team(id).cn||team(id).name
-function club(id,full=false){
+function club(id,full=false,slot){
+ if(!id&&slot)return '<span class="club">'+slot[0]+' 组第 '+slot[1]+' 名</span>'
  const t=team(id),detail=full?(short[t.league]||t.league||'')+(t.cn?' · '+t.name:''):(e?.players?.[id]||'')
  return '<span class="club"><span class="badge" data-b="'+esc(id)+'">'+esc(id?name(id)[0]:'?')+'</span><span>'+esc(name(id))+(detail?'<small>'+esc(detail)+'</small>':'')+'</span></span>'
 }
@@ -25,7 +26,7 @@ const observer=new IntersectionObserver(entries=>{for(const a of entries)if(a.is
 function badges(){document.querySelectorAll('[data-b]:not([data-ready])').forEach(el=>{el.dataset.ready='1';observer.observe(el)})}
 function match(m){
  const editable=admin&&e.id!=='demo'&&m.a&&m.b,s=m.s
- return '<div class="match '+(editable?'edit':'')+'" '+(editable?'role="button" tabindex="0" data-match="'+m.id+'"':'')+'>'+club(m.a)+'<div class="result '+(s?'':'pending')+'">'+(s?s[0]+' : '+s[1]+(s[2]?'<small>点胜 '+esc(name(s[2]))+'</small>':''):m.bye?'轮空':!m.a||!m.b?'待定':editable?'录比分':'VS')+'</div>'+(m.bye?'<span></span>':club(m.b))+'</div>'
+ return '<div class="match '+(editable?'edit':'')+'" '+(editable?'role="button" tabindex="0" data-match="'+m.id+'"':'')+'>'+club(m.a,false,m.slotA)+'<div class="result '+(s?'':'pending')+'">'+(s?s[0]+' : '+s[1]+(s[2]?'<small>点胜 '+esc(name(s[2]))+'</small>':''):m.bye?'轮空':!m.a||!m.b?'待定':editable?'录比分':'VS')+'</div>'+(m.bye?'<span></span>':club(m.b,false,m.slotB))+'</div>'
 }
 function table(g){return '<section class="panel"><div class="head line"><h2>'+(g.group==='L'?'积分榜':g.group+' 组积分榜')+'</h2><small>胜 3　平 1　负 0</small></div><table><thead><tr><th>#</th><th>球队</th><th>场</th><th>胜</th><th>平</th><th>负</th><th>进/失</th><th>净</th><th class="formcol">近五场</th><th>积分</th></tr></thead><tbody>'+g.rows.map((t,i)=>'<tr class="'+(i<(e.mode==='mix'?2:1)?'lead':'')+'"><td>'+(i+1)+'</td><td>'+club(t.id)+'</td><td>'+t.form.length+'</td><td>'+t.w+'</td><td>'+t.d+'</td><td>'+t.l+'</td><td>'+t.gf+'/'+t.ga+'</td><td>'+(t.diff>0?'+':'')+t.diff+'</td><td class="formcol"><div class="form">'+t.form.slice(-5).map(v=>'<b class="'+v+'">'+({w:'胜',l:'负',d:'平'})[v]+'</b>').join('')+'</div></td><td><strong>'+t.pts+'</strong></td></tr>').join('')+'</tbody></table><div class="note">排名依次比较积分、净胜球、进球数和报名顺序。'+(e.mode==='mix'?'前两名出线。':'')+'</div></section>'}
 function bracket(){return !model.rounds.length?'':'<section class="panel"><div class="head line"><h2>淘汰赛对阵</h2><small>胜者自动晋级</small></div><div class="bracket">'+model.rounds.map(r=>'<div class="stage"><h3>'+r.title+'</h3>'+r.matches.map(m=>'<div>'+match(m)+'</div>').join('')+'</div>').join('')+'</div></section>'}
@@ -33,7 +34,7 @@ function list(games){let prev='';return games.map(m=>{let label=m.title||('第 '
 function render(){
  let events=draft?.events||db.events;if(!events.length)events=[demo]
  e=events.find(t=>t.id===selected)||events[0];selected=e.id;model=compute(e)
- const done=model.games.filter(m=>m.s),next=model.games.filter(m=>!m.s&&m.a&&m.b),isDemo=e.id==='demo',ended=!!model.winner
+ const order=new Map(Object.keys(e.scores).map((id,i)=>[id,i])),done=model.games.filter(m=>m.s).sort((x,y)=>order.get(x.id)-order.get(y.id)),next=model.games.filter(m=>!m.s&&m.a&&m.b).sort((x,y)=>Number(!!x.title)-Number(!!y.title)),isDemo=e.id==='demo',ended=!!model.winner
  $('nav').innerHTML=names.map((n,i)=>'<button data-page="'+i+'" class="'+(page===i?'active':'')+'">'+n+'</button>').join('')
  $('#login').textContent=admin?'管理工作台':'管理员入口'
  let top='<div class="tools"><select id="event" aria-label="选择赛事">'+events.map(t=>'<option value="'+esc(t.id)+'" '+(t.id===selected?'selected':'')+'>'+esc(t.name)+(isDemo?' · 示例':'')+'</option>').join('')+'</select><div class="row">'+(admin?'<button class="dark" id="new">＋ 新建赛事</button>':'<button id="share">分享赛事 ↗</button>')+'</div></div>'
@@ -43,7 +44,7 @@ function render(){
  if(page===0)root.innerHTML=top+hero+(e.mode==='cup'?'<div class="tabs">'+bracket()+'</div>':'')+'<div class="split"><div>'+model.groups.map(table).join('')+(e.mode==='mix'?bracket():'')+(e.mode==='cup'?'<section class="panel"><div class="head"><h2>参赛阵容</h2><div class="grid">'+e.ids.map(id=>club(id)).join('')+'</div></div></section>':'')+'</div><div><section class="panel"><div class="line head"><h2>'+(ended?(model.rounds.length?'决赛结果':'最后一场'):'接下来')+'</h2><button class="link" data-page="1">全部赛程 →</button></div>'+list(ended?done.slice(-1):next.slice(0,4))+'</section><section class="panel"><div class="line head"><h2>最近赛果</h2><small>已完成 '+done.length+' 场</small></div>'+list(done.slice(-4).reverse())+'</section></div></div>'
  if(page===1)root.innerHTML=top+'<div class="line head"><h2>'+esc(e.name)+'</h2><small>'+done.length+' / '+model.total+'</small></div>'+bracket()+'<div class="row tabs">'+['全部','待赛','已结束'].map((x,i)=>'<button data-filter="'+i+'" class="'+(filter===i?'on':'')+'">'+x+'</button>').join('')+'</div><section class="panel">'+list([model.games,next,done][filter])+'</section>'
  if(page===2){root.innerHTML='<div class="head line"><h2>球队库</h2><small>'+teams.length+' 支球队</small></div>'+searchUI();bindSearch(root)}
- if(page===3)root.innerHTML='<div class="tabs panel copy"><h2>赛制说明</h2><p>每项赛事可报名 2 至 32 支不同球队。管理员可为每支球队标注玩家昵称。报名次序决定初始对阵。</p><h3>单循环与双循环</h3><p>单循环每两队交手一次，双循环交换主客再赛一次。奇数队每轮一支轮空。胜 3 分、平 1 分、负 0 分。同分依次比较净胜球、进球数，仍相同按报名顺序。</p><h3>单败淘汰</h3><p>报名顺序靠前的球队优先轮空至最接近的二次幂签位。单场决胜，含加时的比分打平时单独选择点球胜者。</p><h3>小组赛 + 淘汰赛</h3><p>至少四队。按报名顺序交替进入 A、B 组，组内单循环。小组全部完赛后，A1 对 B2，B1 对 A2，胜者争冠。</p><h3>赛果与公开范围</h3><p>管理员确认后发布的赛事、昵称与比分公开可见。截图仅在浏览器内处理。页面自动检查更新，GitHub 构建或缓存可能导致延迟。未发布赛事时展示示例。</p><h3>球队资料</h3><p>俱乐部参考 FUTZIP，国家队参考 FIFPlay 并使用国旗。常用球队可用中文搜索，其他可用英文。队标归各权利人所有。本站为好友自办赛事，与 EA 无隶属关系。</p></div>'
+ if(page===3)root.innerHTML='<div class="tabs panel copy"><h2>赛制说明</h2><p>每项赛事可报名 2 至 32 支不同球队。管理员可为每支球队标注玩家昵称。报名次序决定初始对阵。</p><h3>单循环与双循环</h3><p>单循环每两队交手一次，双循环交换主客再赛一次。奇数队每轮一支轮空。胜 3 分、平 1 分、负 0 分。同分依次比较净胜球、进球数，仍相同按报名顺序。</p><h3>单败淘汰</h3><p>报名顺序靠前的球队优先轮空至最接近的二次幂签位。单场决胜，含加时的比分打平时单独选择点球胜者。</p><h3>小组赛 + 淘汰赛</h3><p>圣诞杯分 A、B、C、D 四组，组内单循环，前两名出线。八强上半区为 A1 对 B2、C1 对 D2，下半区为 B1 对 A2、D1 对 C2。各半区胜者会师决赛。其他新建赛事默认分两组，按报名顺序交替入组，A1 对 B2，B1 对 A2。</p><h3>赛果与公开范围</h3><p>管理员确认后发布的赛事、昵称与比分公开可见。截图仅在浏览器内处理。页面自动检查更新，GitHub 构建或缓存可能导致延迟。未发布赛事时展示示例。</p><h3>球队资料</h3><p>俱乐部参考 FUTZIP，国家队参考 FIFPlay 并使用国旗。常用球队可用中文搜索，其他可用英文。队标归各权利人所有。本站为好友自办赛事，与 EA 无隶属关系。</p></div>'
  if($('#event'))$('#event').onchange=x=>{selected=x.target.value;location.hash=selected;filter=0;render()}
  if($('#share'))$('#share').onclick=async()=>{let url=location.href.split('#')[0]+'#'+e.id;try{await navigator.clipboard.writeText(url);notify('赛事链接已复制')}catch{prompt('复制赛事链接',url)}}
  if($('#new'))$('#new').onclick=()=>create()
@@ -80,8 +81,8 @@ function save(t){
 }
 function create(old){
  const t=old?structuredClone(old):{id:crypto.randomUUID(),name:'',mode:'single',ids:[],custom:{},players:{},scores:{}}
- const locked=Object.keys(t.scores).length>0
- modal(old?'编辑赛事':'新建赛事','<label>赛事名称</label><input maxlength="38" id="title" placeholder="例如 周五夜冠军杯" value="'+esc(t.name)+'"><label>赛制</label><select id="mode" '+(locked?'disabled':'')+'>'+Object.entries(modes).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join('')+'</select><label id="count"></label><div class="chips"></div>'+(locked?'<p>已有赛果，阵容和赛制已锁定。</p>':searchUI()+'<button id="custom">＋ 自定义球队</button>')+'<div class="actions"><button id="save" class="dark">保存草稿</button></div>')
+ const locked=!!t.pools||Object.keys(t.scores).length>0
+ modal(old?'编辑赛事':'新建赛事','<label>赛事名称</label><input maxlength="38" id="title" placeholder="例如 周五夜冠军杯" value="'+esc(t.name)+'"><label>赛制</label><select id="mode" '+(locked?'disabled':'')+'>'+Object.entries(modes).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join('')+'</select><label id="count"></label><div class="chips"></div>'+(locked?'<p>当前阵容和赛制已锁定。</p>':searchUI()+'<button id="custom">＋ 自定义球队</button>')+'<div class="actions"><button id="save" class="dark">保存草稿</button></div>')
  $('#mode').value=t.mode
  function chips(){
  $('#count').textContent='报名球队 · '+t.ids.length+' / 32'
