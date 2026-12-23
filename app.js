@@ -5,7 +5,7 @@ const modes={single:'单循环联赛',double:'双循环联赛',cup:'单败淘汰
 const demo={name:'周末冠军联赛',mode:'single',id:'demo',ids:['243','241','10','21','9','73','1','45'],scores:{},players:{}}
 compute(demo).games.slice(0,12).forEach((m,i)=>record(demo,m.id,[[3,1],[1,2],[3,2],[0,0],[2,3],[1,1],[2,0],[1,0],[2,2],[1,0],[3,1],[0,2]][i]))
 let db,teams,lookup,token='',admin=false,sha='',draft=null,page=0,filter=0,selected=location.hash.slice(1),e,model,timer,worker,baseRev=0,dirty=false
-const packs={},names=['赛事总览','赛程对阵','球队库','赛制说明'],short={'Premier League':'英超','LALIGA EA SPORTS':'西甲','Serie A Enilive':'意甲','Bundesliga':'德甲',"Ligue 1 McDonald's":'法甲',CSL:'中超',Unknown:'其他俱乐部',MLS:'美职联'}
+const packs={},names=['赛事总览','赛程对阵','球队库','赛制说明','新闻'],short={'Premier League':'英超','LALIGA EA SPORTS':'西甲','Serie A Enilive':'意甲','Bundesliga':'德甲',"Ligue 1 McDonald's":'法甲',CSL:'中超',Unknown:'其他俱乐部',MLS:'美职联'}
 function notify(x){clearTimeout(timer);$('#toast').textContent=x;$('#toast').hidden=false;timer=setTimeout(()=>$('#toast').hidden=true,3200)}
 function modal(title,body){
  dlg.innerHTML='<div class="line"><h2>'+esc(title)+'</h2><button class="close" aria-label="关闭">×</button></div>'+body+'<p id="err" role="alert"></p>'
@@ -31,6 +31,51 @@ function match(m){
 function table(g){return '<section id="pool-'+g.group+'" class="panel standings"><div class="head line"><h2>'+(g.group==='L'?'积分榜':g.group+' 组积分榜')+'</h2><small>胜 3　平 1　负 0</small></div><table><thead><tr><th>#</th><th>球队</th><th>场</th><th>胜</th><th>平</th><th>负</th><th>进/失</th><th>净胜球</th><th class="formcol">近五场</th><th>积分</th></tr></thead><tbody>'+g.rows.map((t,i)=>'<tr class="'+(i<(e.mode==='mix'?2:1)?'lead':'')+'"><td>'+(i+1)+'</td><td>'+club(t.id)+'</td><td>'+t.form.length+'</td><td>'+t.w+'</td><td>'+t.d+'</td><td>'+t.l+'</td><td>'+t.gf+'/'+t.ga+'</td><td>'+(t.diff>0?'+':'')+t.diff+'</td><td class="formcol"><div class="form">'+t.form.slice(-5).map(v=>'<b class="'+v+'">'+({w:'胜',l:'负',d:'平'})[v]+'</b>').join('')+'</div></td><td><strong>'+t.pts+'</strong></td></tr>').join('')+'</tbody></table><div class="note">排名依次比较积分、净胜球、进球数和报名顺序。'+(e.mode==='mix'?'前两名出线。':'')+'</div></section>'}
 function bracket(){return !model.rounds.length?'':'<section class="panel"><div class="head line"><h2>淘汰赛对阵</h2><small>胜者自动晋级</small></div><div class="bracket">'+model.rounds.map(r=>'<div class="stage"><h3>'+r.title+'</h3>'+r.matches.map(m=>'<div>'+match(m)+'</div>').join('')+'</div>').join('')+'</div></section>'}
 function list(games){let prev='';return games.map(m=>{let label=m.title||('第 '+m.r+' 轮'+(m.group==='L'?'':' · '+m.group+' 组')),h=prev===label?'':'<div class="sub">'+label+'</div>';prev=label;return h+match(m)}).join('')||'<p class="note">暂无符合条件的比赛</p>'}
+let stories=null,newsError=false,loadingNews=false
+const inNews=()=>/^#news(\/|$)/.test(location.hash)
+const newsLink=s=>'#news/'+encodeURIComponent(s.id)
+const dateLabel=s=>new Date(s.published).toLocaleDateString('zh-CN',{year:'numeric',month:'long',day:'numeric',timeZone:'Asia/Shanghai'})
+function photo(p){
+ if(!p || !/^news\/[a-zA-Z0-9_-]+\.(webp|jpg|png|jpeg)$/i.test(p.src))return ''
+ return '<img loading="lazy" src="'+p.src+'" alt="'+esc(p.alt)+'">'
+}
+function storyCard(s){
+ const img=s.blocks.find(p=>p.src),intro=s.summary||s.blocks.find(p=>p.text)?.text||''
+ return '<a class="story" href="'+newsLink(s)+'">'+photo(img)+'<div><small>'+esc(s.category||'赛后报道')+'　 /　'+dateLabel(s)+'</small><h2>'+esc(s.title)+'</h2><p>'+esc(intro)+'</p></div></a>'
+}
+function newsroom(){
+ const id=location.hash.split('/')[1]
+ const s=stories?.find(v=>encodeURIComponent(v.id)===id)
+ const back='<a href="#news">← 全部新闻</a>'
+ if(s){
+  document.title=s.title+' · Matchday 27'
+  return '<article class="report"><div class="line">'+back+'<button id="copyNews">分享报道 ↗</button></div><h1>'+esc(s.title)+'</h1><small>'+dateLabel(s)+'　'+esc(s.author||'')+'</small>'+s.blocks.map(p=>p.src?'<figure>'+photo(p)+(p.caption?'<figcaption>'+esc(p.caption)+'</figcaption>':'')+'</figure>':p.heading?'<h2>'+esc(p.heading)+'</h2>':'<p>'+esc(p.text)+'</p>').join('')+'</article>'
+ }
+ return '<div class="press"><small>MATCHDAY 27　 /　 NEWS</small><h1>赛事新闻</h1></div>'+
+ (!stories?'<div class="blank">'+(newsError?'新闻加载失败，正在重试。':'正在加载新闻…')+'</div>':id?'<div class="blank">未找到这篇报道。　'+back+'</div>':stories.length?'<div class="stories">'+stories.map(storyCard).join('')+'</div>':'<div class="blank"><h2>暂无报道</h2><p>赛后战报和现场照片将在这里发布。</p><a href="#'+encodeURIComponent(e.id)+'">查看赛事总览 →</a></div>')
+}
+function paintNews(){
+ document.title='赛事新闻 · Matchday 27'
+ root.innerHTML=newsroom()
+ if($('#copyNews'))$('#copyNews').onclick=async()=>{try{await navigator.clipboard.writeText(location.href);notify('报道链接已复制')}catch{prompt('复制报道链接',location.href)}}
+}
+async function syncNews(){
+ if(loadingNews||document.hidden||!db)return
+ loadingNews=true
+ try{
+  const items=await read('news.json?t='+Date.now())
+  if(!Array.isArray(items))throw Error()
+  items.sort((a,b)=>Date.parse(b.published)-Date.parse(a.published))
+  if(JSON.stringify(items)===JSON.stringify(stories))return
+  stories=items
+  if(page===4)paintNews()
+  if(page===0&&$('#headline'))$('#headline').innerHTML=stories.length?'<h2>最新报道</h2>'+storyCard(stories[0]):''
+ }catch{if(!stories&&page===4){newsError=true;paintNews()}}finally{loadingNews=false}
+}
+if(inNews())page=4
+setInterval(syncNews,20000)
+document.addEventListener('visibilitychange',syncNews)
+
 function render(){
  let events=draft?.events||db.events;if(!events.length)events=[demo]
  e=events.find(t=>t.id===selected)||events[0];selected=e.id;model=compute(e)
@@ -42,6 +87,8 @@ function render(){
  const order=new Map(Object.keys(e.scores).map((id,i)=>[id,i])),done=model.games.filter(m=>m.s).sort((x,y)=>order.get(x.id)-order.get(y.id)),next=model.games.filter(m=>!m.s&&m.a&&m.b).sort((x,y)=>Number(!!x.title)-Number(!!y.title)),isDemo=e.id==='demo',ended=!!model.winner
  $('nav').innerHTML=names.map((n,i)=>'<button data-page="'+i+'" class="'+(page===i?'active':'')+'">'+n+'</button>').join('')
  $('#login').textContent=admin?'管理工作台':'管理员入口'
+ if(page===4){paintNews();return}
+ document.title='Matchday 27 · 好友赛事中心'
  let top='<div class="tools"><select id="event" aria-label="选择赛事">'+events.map(t=>'<option value="'+esc(t.id)+'" '+(t.id===selected?'selected':'')+'>'+esc(t.name)+(isDemo?' · 示例':'')+'</option>').join('')+'</select><div class="row">'+(admin?'<button class="dark" id="new">＋ 新建赛事</button>':'<button id="share">分享赛事 ↗</button>')+'</div></div>'
  if(admin&&draft)top+='<div class="draft line"><span>草稿尚未公示</span><button id="publish" class="dark">发布更新</button></div>'
  if(admin&&!isDemo)top+='<div class="row tabs"><button id="meta">编辑赛事</button><button id="upload" class="dark">截图录入</button><small>也可以点选对阵录入或更正</small></div>'
@@ -54,6 +101,7 @@ function render(){
  if(page===1)root.innerHTML=top+'<div class="line head"><h2>'+esc(e.name)+'</h2><small>'+done.length+' / '+model.total+'</small></div>'+bracket()+'<div class="row tabs">'+['全部','待赛','已结束'].map((x,i)=>'<button data-filter="'+i+'" class="'+(filter===i?'on':'')+'">'+x+'</button>').join('')+'</div><section class="panel">'+list([model.games,next,done][filter])+'</section>'
  if(page===2){root.innerHTML='<div class="head line"><h2>球队库</h2><small>'+teams.length+' 支球队</small></div>'+searchUI();bindSearch(root)}
  if(page===3)root.innerHTML='<div class="tabs panel copy"><h2>赛制说明</h2><p>每项赛事可报名 2 至 32 支不同球队。管理员可为每支球队标注玩家昵称。报名次序决定初始对阵。</p><h3>单循环与双循环</h3><p>单循环每两队交手一次，双循环交换主客再赛一次。奇数队每轮一支轮空。胜 3 分、平 1 分、负 0 分。同分依次比较净胜球、进球数，仍相同按报名顺序。</p><h3>单败淘汰</h3><p>报名顺序靠前的球队优先轮空至最接近的二次幂签位。单场决胜，含加时的比分打平时单独选择点球胜者。</p><h3>小组赛 + 淘汰赛</h3><p>圣诞杯分 A、B、C、D 四组，组内单循环，前两名出线。八强上半区为 A1 对 B2、C1 对 D2，下半区为 B1 对 A2、D1 对 C2。各半区胜者会师决赛。其他新建赛事默认分两组，按报名顺序交替入组，A1 对 B2，B1 对 A2。</p><h3>赛果与公开范围</h3><p>管理员确认后发布的赛事、昵称与比分公开可见。截图仅在浏览器内处理。页面自动检查更新，GitHub 构建或缓存可能导致延迟。未发布赛事时展示示例。</p><h3>球队资料</h3><p>俱乐部参考 FUTZIP，国家队参考 FIFPlay 并使用国旗。常用球队可用中文搜索，其他可用英文。队标归各权利人所有。本站为好友自办赛事，与 EA 无隶属关系。</p></div>'
+ if(page===0)$('.hero').insertAdjacentHTML('afterend','<section id="headline">'+(stories?.length?'<h2>最新报道</h2>'+storyCard(stories[0]):'')+'</section>')
  if($('#event'))$('#event').onchange=x=>{selected=x.target.value;location.hash=selected;filter=0;render()}
  if($('#share'))$('#share').onclick=async()=>{let url=location.href.split('#')[0]+'#'+e.id;try{await navigator.clipboard.writeText(url);notify('赛事链接已复制')}catch{prompt('复制赛事链接',url)}}
  if($('#new'))$('#new').onclick=()=>create()
@@ -76,7 +124,9 @@ function bindSearch(el,pick,ids=[]){
 }
 document.onclick=x=>{
  const b=x.target.closest('button,[data-match]');if(!b)return
- if(b.dataset.page!=null){page=+b.dataset.page;filter=0;render();scrollTo(0,0)}
+ if(b.dataset.page!=null){if(b.dataset.page==='4'){location.hash='news';return}
+ if(inNews())history.pushState(null,'','#'+selected)
+ page=+b.dataset.page;filter=0;render();scrollTo(0,0)}
  if(b.dataset.filter!=null){filter=+b.dataset.filter;render()}
  if(b.dataset.pool)$('#pool-'+b.dataset.pool).scrollIntoView({behavior:'smooth'})
  if(b.dataset.match)scoreDialog(b.dataset.match)
@@ -245,7 +295,10 @@ async function poll(){
  }catch{$('#sync').textContent='同步失败，将自动重试'}
 }
 window.onbeforeunload=x=>{if(draft){x.preventDefault();x.returnValue=true}}
-window.onhashchange=()=>{if(location.hash.slice(1)!==selected){selected=location.hash.slice(1);page=0;render()}}
+window.onhashchange=()=>{
+ if(inNews()){page=4;render();syncNews();scrollTo(0,0);return}
+ selected=location.hash.slice(1);page=0;render();scrollTo(0,0)
+}
 Promise.all([read('teams.json'),read('data.json?t='+Date.now())]).then(([t,d])=>{
- teams=t;lookup=Object.fromEntries(t.map(x=>[x.id,x]));db=d;render();poll();setInterval(poll,15000)
+ teams=t;lookup=Object.fromEntries(t.map(x=>[x.id,x]));db=d;render();syncNews();poll();setInterval(poll,15000)
 }).catch(()=>root.innerHTML='<p>赛事加载失败，请检查网络并刷新。</p>')
